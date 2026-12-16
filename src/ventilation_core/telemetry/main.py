@@ -25,6 +25,8 @@ def build_parser() -> argparse.ArgumentParser:
             "to the logical AI Bridge / Data Gateway endpoint"
         )
     )
+    parser.add_argument("--local-only", action="store_true",
+                        help="Explicit standalone mode: retain local history, do not enqueue or send")
     parser.add_argument("--socket", type=Path, default=DEFAULT_SOCKET)
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
     parser.add_argument(
@@ -48,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--retention-days",
         type=int,
         default=7,
-        help="Retention for synchronized 5-second RAW samples; pending rows are never removed",
+        help="Retention for synchronized or explicit local RAW samples; pending rows are never removed",
     )
     parser.add_argument(
         "--minute-retention-days",
@@ -100,9 +102,9 @@ def main() -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
-    store = LongRangeTelemetryStore(args.database)
+    store = LongRangeTelemetryStore(args.database, local_only=args.local_only)
     store.initialize()
-    sender = build_batch_sender(args.ai_bridge_url, args.http_timeout)
+    sender = None if args.local_only else build_batch_sender(args.ai_bridge_url, args.http_timeout)
     agent = TelemetryAgent(
         store=store,
         state_reader=CoreStateClient(args.socket),
@@ -144,7 +146,7 @@ def main() -> int:
         "quarter_retention=%dd hourly_retention=%dd daily_retention=%dd",
         args.source_id,
         agent.sync_enabled,
-        args.ai_bridge_url or "disabled",
+        "disabled" if args.local_only else args.ai_bridge_url or "disabled",
         args.capture_interval,
         args.retention_days,
         args.minute_retention_days,

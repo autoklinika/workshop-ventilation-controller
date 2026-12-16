@@ -563,8 +563,10 @@ class ServiceStatusProvider:
                 timeout=1.0,
             )
             try:
+                columns = {row[1] for row in db.execute("PRAGMA table_info(telemetry_samples)")}
+                pending_filter = "synced_at IS NULL AND local_only = 0" if "local_only" in columns else "synced_at IS NULL"
                 row = db.execute(
-                    "SELECT COUNT(*), SUM(CASE WHEN synced_at IS NULL THEN 1 ELSE 0 END), "
+                    f"SELECT COUNT(*), SUM(CASE WHEN {pending_filter} THEN 1 ELSE 0 END), "
                     "MAX(captured_at), MAX(synced_at) FROM telemetry_samples"
                 ).fetchone()
                 tables = {

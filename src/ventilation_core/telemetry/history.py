@@ -66,15 +66,17 @@ class TelemetryHistoryReader:
 
         try:
             with self._connect() as connection:
+                columns = {row[1] for row in connection.execute("PRAGMA table_info(telemetry_samples)")}
+                pending = "synced_at IS NULL AND local_only = 0" if "local_only" in columns else "synced_at IS NULL"
                 row = connection.execute(
-                    """
+                    f"""
                     SELECT
                         COUNT(*) AS total_samples,
-                        SUM(CASE WHEN synced_at IS NULL THEN 1 ELSE 0 END) AS pending_samples,
+                        SUM(CASE WHEN {pending} THEN 1 ELSE 0 END) AS pending_samples,
                         SUM(CASE WHEN synced_at IS NOT NULL THEN 1 ELSE 0 END) AS synced_samples,
                         MIN(captured_at) AS oldest_captured_at,
                         MAX(captured_at) AS newest_captured_at,
-                        MIN(CASE WHEN synced_at IS NULL THEN captured_at END) AS oldest_pending_at,
+                        MIN(CASE WHEN {pending} THEN captured_at END) AS oldest_pending_at,
                         MAX(synced_at) AS last_synced_at
                     FROM telemetry_samples
                     """
