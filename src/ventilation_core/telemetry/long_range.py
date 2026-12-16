@@ -108,7 +108,7 @@ class LongRangeTelemetryStore(TelemetryStore):
                 cursor = connection.execute(
                     """
                     DELETE FROM telemetry_samples
-                    WHERE synced_at IS NOT NULL AND captured_at < ?
+                    WHERE (synced_at IS NOT NULL OR local_only = 1) AND captured_at < ?
                     """,
                     (delete_before.isoformat(),),
                 )

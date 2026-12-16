@@ -44,7 +44,7 @@ class TelemetryStore:
 
     Raw samples are also the delivery queue until acknowledged by the logical
     AI Bridge / Data Gateway. Retention is therefore allowed to delete only
-    synchronized raw rows, and only after both local rollup resolutions have
+    synchronized or explicitly local-only raw rows, and only after both local rollup resolutions have
     processed the time range being removed.
     """
 
@@ -53,8 +53,9 @@ class TelemetryStore:
         "15m": ("telemetry_rollup_15m", 15 * 60),
     }
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, local_only: bool = False) -> None:
         self.path = path
+        self.local_only = local_only
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -85,6 +86,7 @@ class TelemetryStore:
                     batch_id TEXT,
                     batch_created_at TEXT,
                     synced_at TEXT,
+                    local_only INTEGER NOT NULL DEFAULT 0 CHECK(local_only IN (0, 1)),
                     attempts INTEGER NOT NULL DEFAULT 0,
                     last_attempt_at TEXT,
                     last_error TEXT
@@ -119,12 +121,22 @@ class TelemetryStore:
                 """
             )
 
+            # Existing databases retain their pending and delivered states.
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(telemetry_samples)")}
+            if "local_only" not in columns:
+                connection.execute(
+                    "ALTER TABLE telemetry_samples ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0 "
+                    "CHECK(local_only IN (0, 1))"
+                )
+
     def append_snapshot(
         self,
         metrics: dict[str, Any],
         *,
         captured_at: str | None = None,
         sample_id: str | None = None,
+        local_only: bool | None = None,
     ) -> TelemetrySampleRecord:
         effective_captured_at = captured_at or utc_now_iso()
         _parse_aware_iso(effective_captured_at)
@@ -138,10 +150,10 @@ class TelemetryStore:
         with self._connect() as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO telemetry_samples(sample_id, captured_at, metrics_json)
-                VALUES (?, ?, ?)
+                INSERT INTO telemetry_samples(sample_id, captured_at, metrics_json, local_only)
+                VALUES (?, ?, ?, ?)
                 """,
-                (effective_sample_id, effective_captured_at, metrics_json),
+                (effective_sample_id, effective_captured_at, metrics_json, int(self.local_only if local_only is None else local_only)),
             )
             sequence = int(cursor.lastrowid)
         return TelemetrySampleRecord(
@@ -162,7 +174,7 @@ class TelemetryStore:
                 """
                 SELECT batch_id, batch_created_at
                 FROM telemetry_samples
-                WHERE synced_at IS NULL AND batch_id IS NOT NULL
+                WHERE local_only = 0 AND synced_at IS NULL AND batch_id IS NOT NULL
                 ORDER BY sequence
                 LIMIT 1
                 """
@@ -173,7 +185,7 @@ class TelemetryStore:
                     """
                     SELECT sequence
                     FROM telemetry_samples
-                    WHERE synced_at IS NULL AND batch_id IS NULL
+                    WHERE local_only = 0 AND synced_at IS NULL AND batch_id IS NULL
                     ORDER BY sequence
                     LIMIT ?
                     """,
@@ -202,7 +214,7 @@ class TelemetryStore:
                 """
                 SELECT sequence, sample_id, captured_at, metrics_json
                 FROM telemetry_samples
-                WHERE synced_at IS NULL AND batch_id = ?
+                WHERE local_only = 0 AND synced_at IS NULL AND batch_id = ?
                 ORDER BY sequence
                 """,
                 (batch_id,),
@@ -231,7 +243,7 @@ class TelemetryStore:
                 SET attempts = attempts + 1,
                     last_attempt_at = ?,
                     last_error = ?
-                WHERE synced_at IS NULL AND batch_id = ?
+                WHERE local_only = 0 AND synced_at IS NULL AND batch_id = ?
                 """,
                 (utc_now_iso(), error, batch_id),
             )
@@ -248,7 +260,7 @@ class TelemetryStore:
                 UPDATE telemetry_samples
                 SET batch_id = NULL,
                     batch_created_at = NULL
-                WHERE synced_at IS NULL AND batch_id = ?
+                WHERE local_only = 0 AND synced_at IS NULL AND batch_id = ?
                 """,
                 (batch_id,),
             )
@@ -261,7 +273,7 @@ class TelemetryStore:
                 """
                 UPDATE telemetry_samples
                 SET synced_at = ?, last_error = NULL
-                WHERE synced_at IS NULL AND batch_id = ?
+                WHERE local_only = 0 AND synced_at IS NULL AND batch_id = ?
                 """,
                 (synced_at, batch_id),
             )
@@ -435,7 +447,7 @@ class TelemetryStore:
                 cursor = connection.execute(
                     """
                     DELETE FROM telemetry_samples
-                    WHERE synced_at IS NOT NULL AND captured_at < ?
+                    WHERE (synced_at IS NOT NULL OR local_only = 1) AND captured_at < ?
                     """,
                     (delete_before.isoformat(),),
                 )
@@ -474,7 +486,7 @@ class TelemetryStore:
     def pending_count(self) -> int:
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT COUNT(*) AS count FROM telemetry_samples WHERE synced_at IS NULL"
+                "SELECT COUNT(*) AS count FROM telemetry_samples WHERE local_only = 0 AND synced_at IS NULL"
             ).fetchone()
         assert row is not None
         return int(row["count"])
