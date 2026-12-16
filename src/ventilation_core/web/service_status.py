@@ -154,11 +154,13 @@ class ServiceStatusProvider:
         command_runner: CommandRunner | None = None,
         service_agent_reader: ServiceAgentReader | None = None,
         tcp_probe: TcpProbe | None = None,
+        standalone: bool = False,
     ) -> None:
         if not 1 <= ai_server_port <= 65535:
             raise ValueError("AI server port must be within 1..65535")
         if not 1 <= mqtt_port <= 65535:
             raise ValueError("MQTT port must be within 1..65535")
+        self._standalone = standalone
         self._core = core
         self._telemetry_database = Path(telemetry_database)
         self._alert_database = Path(alert_database)
@@ -192,6 +194,11 @@ class ServiceStatusProvider:
             data=data,
             ai=ai,
         )
+        if self._standalone:
+            summary = [item for item in summary if item["key"] != "ai"]
+            for item in summary:
+                if item["key"] == "telemetry":
+                    item["detail"] = "historia lokalna"
         return {
             "available": True,
             "configured": True,
@@ -409,7 +416,8 @@ class ServiceStatusProvider:
         }
 
     def _services_snapshot(self) -> list[dict[str, Any]]:
-        return [self._service_snapshot(unit) for unit in SERVICE_UNITS]
+        return [self._service_snapshot(unit) for unit in SERVICE_UNITS
+                if not self._standalone or unit != "wvc-ai-advisory.service"]
 
     def _service_snapshot(self, unit: str) -> dict[str, Any]:
         result = self._run(
@@ -480,16 +488,16 @@ class ServiceStatusProvider:
             except json.JSONDecodeError:
                 pass
 
-        ai_reachable = self._tcp_probe(self._ai_server_host, self._ai_server_port, 0.35)
+        ai_reachable = None if self._standalone else self._tcp_probe(self._ai_server_host, self._ai_server_port, 0.35)
         mqtt_reachable = self._tcp_probe(self._mqtt_host, self._mqtt_port, 0.25)
         return {
             "interfaces": interfaces,
             "default_route": default_route,
-            "ai_server": {
+            **({} if self._standalone else {"ai_server": {
                 "host": self._ai_server_host,
                 "port": self._ai_server_port,
                 "reachable": ai_reachable,
-            },
+            }}),
             "mqtt": {
                 "host": self._mqtt_host,
                 "port": self._mqtt_port,
@@ -643,6 +651,8 @@ class ServiceStatusProvider:
         }
 
     def _ai_snapshot(self, network: dict[str, Any]) -> dict[str, Any]:
+        if self._standalone:
+            return {"enabled": False}
         advisory: dict[str, Any]
         if self._advisory is None:
             advisory = {

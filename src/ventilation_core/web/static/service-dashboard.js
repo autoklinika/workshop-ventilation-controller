@@ -436,8 +436,10 @@
     const planeNetwork = plane && typeof plane.network === "object" ? plane.network : {};
     panel.appendChild(makeKv([
       ["Default route", `${valueOrDash(route.interface)} → ${valueOrDash(route.gateway)}`],
-      ["AI Server", `${valueOrDash(ai.host)}:${valueOrDash(ai.port)}`],
-      ["AI TCP", formatBool(ai.reachable, "DOSTĘPNY", "BRAK"), boolClass(ai.reachable)],
+      ...(network && network.ai_server ? [
+        ["AI Server", `${valueOrDash(ai.host)}:${valueOrDash(ai.port)}`],
+        ["AI TCP", formatBool(ai.reachable, "DOSTĘPNY", "BRAK"), boolClass(ai.reachable)],
+      ] : []),
       ["MQTT", `${valueOrDash(mqtt.host)}:${valueOrDash(mqtt.port)}`],
       ["MQTT TCP", formatBool(mqtt.reachable, "DOSTĘPNY", "BRAK"), boolClass(mqtt.reachable)],
       ["Service Agent", formatBool(plane.available, "DOSTĘPNY", "BRAK"), boolClass(plane.available)],
@@ -471,16 +473,16 @@
   }
 
   function renderDataAi(data, ai) {
-    const panel = makePanel("DANE / AI", "SQLITE · SYNC · ADVISORY");
+    const panel = ai && ai.enabled === false ? makePanel("DANE", "SQLITE · HISTORIA LOKALNA") : makePanel("DANE / AI", "SQLITE · SYNC · ADVISORY");
     const telemetry = data && typeof data.telemetry === "object" ? data.telemetry : {};
     const alerts = data && typeof data.alerts === "object" ? data.alerts : {};
     const rollups = telemetry && typeof telemetry.rollups === "object" ? telemetry.rollups : {};
     panel.appendChild(makeKv([
       ["Telemetry DB", formatBytes(telemetry.size_bytes)],
       ["Próbek raw", telemetry.samples],
-      ["Pending sync", telemetry.pending_sync],
+      ...(ai && ai.enabled === false ? [] : [["Pending sync", telemetry.pending_sync]]),
       ["Ostatnia próbka", formatDate(telemetry.last_sample_at)],
-      ["Ostatni sync", formatDate(telemetry.last_synced_at)],
+      ...(ai && ai.enabled === false ? [] : [["Ostatni sync", formatDate(telemetry.last_synced_at)]]),
       ["Rollup 1m", rollups["1m"] && rollups["1m"].available === true ? formatDate(rollups["1m"].latest_bucket) : "—"],
       ["Rollup 15m", rollups["15m"] && rollups["15m"].available === true ? formatDate(rollups["15m"].latest_bucket) : "—"],
       ["Rollup 1h", rollups["1h"] && rollups["1h"].available === true ? formatDate(rollups["1h"].latest_bucket) : "—"],
@@ -488,12 +490,14 @@
       ["Alert DB", formatBytes(alerts.size_bytes)],
       ["Wpisy alertów", alerts.records],
       ["Aktywne w DB", alerts.active_records],
+      ...(ai && ai.enabled === false ? [] : [
       ["AI Server TCP", formatBool(ai && ai.server_reachable, "DOSTĘPNY", "BRAK"), boolClass(ai && ai.server_reachable)],
       ["Advisory", formatBool(ai && ai.advisory_available, "DOSTĘPNE", "BRAK"), boolClass(ai && ai.advisory_available)],
       ["Advisory świeże", formatBool(ai && ai.advisory_fresh), boolClass(ai && ai.advisory_fresh)],
       ["Wiek advisory", formatDuration(ai && ai.advisory_age_seconds)],
       ["Okno AI", formatDate(ai && ai.last_window_end)],
       ["Błąd AI", ai && ai.error],
+      ]),
     ]));
     return panel;
   }

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
+import re
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,7 +34,8 @@ class WebUiHttpServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, server_address: tuple[str, int], app: WebApplication, static_root: Path) -> None:
+    def __init__(self, server_address: tuple[str, int], app: WebApplication, static_root: Path, *, standalone: bool = False) -> None:
+        self.standalone = standalone
         self.app = app
         self.static_root = static_root.resolve()
         super().__init__(server_address, WebUiRequestHandler)
@@ -44,6 +46,9 @@ class WebUiRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if self.server.standalone and path == "/api/v1/ai/advisory":
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "AI disabled"})
+            return
         if path.startswith("/api/"):
             self._send_api(self.server.app.handle("GET", path))
             return
@@ -126,6 +131,15 @@ class WebUiRequestHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         content = candidate.read_bytes()
+        if self.server.standalone:
+            if relative == "index.html":
+                content = re.sub(rb'<section class="v2-lower-grid">.*?</section>', b'', content, count=1, flags=re.S)
+            elif relative == "control.html":
+                content = content.replace(" · AI advisory-only".encode("utf-8"), b"")
+            elif relative == "ai-operator-view.js":
+                # Keep the appended zone/history/service modules below.
+                content = b""
+
 
         # The dashboard already loads the Stage 2 AI assets. Keep staged presentation
         # modules in separate source files, but append them to the existing dashboard
