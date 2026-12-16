@@ -1,0 +1,9 @@
+[Unit]
+Description=WVC backup share on GlobalNAS
+
+[Mount]
+What=//@NAS_HOST@/WVC
+Where=/mnt/WVC
+Type=cifs
+Options=credentials=/etc/wvc-backup/globalnas.credentials,vers=3.1.1,ip=@NAS_IP@,nosharesock,nosuid,nodev,noexec,cache=none,uid=@UID@,gid=@GID@,forceuid,forcegid,file_mode=0600,dir_mode=0700,_netdev
+TimeoutSec=25s

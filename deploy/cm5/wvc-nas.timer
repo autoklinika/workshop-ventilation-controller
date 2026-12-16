@@ -1,0 +1,11 @@
+[Unit]
+Description=WVC calendar backup at noon or after boot
+
+[Timer]
+OnCalendar=*-*-* 12:00:00
+OnStartupSec=4min
+AccuracySec=30s
+Unit=wvc-nas.service
+
+[Install]
+WantedBy=timers.target

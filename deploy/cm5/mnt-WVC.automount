@@ -1,0 +1,9 @@
+[Unit]
+Description=On-demand CM5 backup mount
+
+[Automount]
+Where=/mnt/WVC
+TimeoutIdleSec=5min
+
+[Install]
+WantedBy=multi-user.target

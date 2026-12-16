@@ -1,0 +1,18 @@
+[Unit]
+Description=WVC encrypted backup to GlobalNAS
+StartLimitIntervalSec=3h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB %h/.local/share/wvc-cm5-backup/direct.py scheduled
+UMask=0077
+Nice=8
+NoNewPrivileges=yes
+TimeoutStartSec=25min
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=10min
+StandardError=journal
+StandardOutput=journal
+SyslogLevelPrefix=yes
