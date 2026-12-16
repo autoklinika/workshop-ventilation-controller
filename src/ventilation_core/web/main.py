@@ -29,6 +29,7 @@ DEFAULT_PORT = 8088
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Workshop Ventilation web UI")
+    parser.add_argument("--standalone", action="store_true")
     parser.add_argument("--host", default=os.getenv("WVC_WEB_HOST", DEFAULT_HOST))
     parser.add_argument("--port", type=int, default=int(os.getenv("WVC_WEB_PORT", str(DEFAULT_PORT))))
     parser.add_argument("--socket", type=Path, default=Path(os.getenv("WVC_CORE_SOCKET", str(DEFAULT_SOCKET))))
@@ -74,7 +75,7 @@ def main() -> int:
     history = LongRangeTelemetryHistoryReader(args.telemetry_database)
     alert_history = SqliteAlertHistoryReader(args.alert_database)
     weather = FileWeatherProvider(args.weather_snapshot)
-    advisory = FileAdvisoryProvider(
+    advisory = None if args.standalone else FileAdvisoryProvider(
         args.ai_advisory_cache,
         expected_source_id=os.getenv(
             "WVC_AI_ADVISORY_SOURCE_ID",
@@ -86,6 +87,7 @@ def main() -> int:
         telemetry_database=args.telemetry_database,
         alert_database=args.alert_database,
         advisory=advisory,
+        standalone=args.standalone,
         ai_server_host=os.getenv("WVC_AI_SERVER_HOST", "192.168.1.55"),
         ai_server_port=int(os.getenv("WVC_AI_SERVER_PORT", "8080")),
     )
@@ -102,7 +104,7 @@ def main() -> int:
         service_status=service_status,
         host_power=host_power,
     )
-    server = WebUiHttpServer((args.host, args.port), app, static_root)
+    server = WebUiHttpServer((args.host, args.port), app, static_root, standalone=args.standalone)
 
     logging.getLogger(__name__).info(
         "web UI listening on http://%s:%d using core socket %s; history=%s; alert_history=%s; weather_snapshot=%s; ai_advisory_cache=%s; service_dashboard=read-only; host_power_socket=%s",

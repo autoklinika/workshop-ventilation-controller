@@ -353,5 +353,7 @@ async function aiAdvisory() {
   }
 }
 
-aiAdvisory();
-setInterval(aiAdvisory, 60000);
+if (document.getElementById("aiPanel")) {
+  aiAdvisory();
+  setInterval(aiAdvisory, 60000);
+}
